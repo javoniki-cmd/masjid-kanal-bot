@@ -1,0 +1,24 @@
+name: Kanal postlari
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      buyruq:
+        description: "avtomatik | vaqtlar | sinov <nom>"
+        default: "vaqtlar"
+jobs:
+  joylash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q adhanpy
+      - run: python bot.py ${{ github.event.inputs.buyruq || 'avtomatik' }}
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHANNEL: ${{ secrets.CHANNEL }}
+          TEST_CHAT: ${{ secrets.TEST_CHAT }}
