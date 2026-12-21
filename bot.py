@@ -112,5 +112,7 @@ if __name__ == "__main__":
             print(f"{n:8} {v:%H:%M}")
     elif buyruq == "sinov":
         joyla(sys.argv[2], datetime.now(TZ))
+    elif not os.environ.get("BOT_TOKEN"):
+        print("BOT_TOKEN hali qo'shilmagan, hech narsa yuborilmadi")
     else:
         avtomatik()
