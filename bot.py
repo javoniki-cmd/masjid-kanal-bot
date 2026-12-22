@@ -1,7 +1,7 @@
 """Qoramozor jome masjidi (Bekobod) Telegram kanali uchun avtomatik postlar.
 
-GitHub Actions har 30 daqiqada (soat :07 va :37 da) `python bot.py` ni ishga tushiradi.
-Har bir ishga tushish o'z 30 daqiqalik "oynasi"dagi postlarni oladi va aniq vaqtgacha kutib joylaydi.
+GitHub Actions `python bot.py` ni ishga tushiradi: u ~5 soat 40 daqiqa davomida har bir postni aniq vaqtida
+joylaydi, holat.json ga oxirgi postni yozadi va o'zini qayta ishga tushiradi (takroriy post bo'lmaydi).
 
 Qo'lda: python bot.py vaqtlar | python bot.py sinov <nom>
 Muhit: BOT_TOKEN, CHANNEL (kanal id), TEST_CHAT (bo'lsa, hamma narsa faqat shu chatga boradi).
@@ -19,7 +19,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NOMLAR = {"bomdod": "Bomdod", "peshin": "Peshin", "asr": "Asr", "shom": "Shom", "xufton": "Xufton"}
 TUZATISH = {}            # masjid taqvimiga moslash, daqiqada: {"peshin": 3}
 KUNLIK = {"sunnat": "08:00", "video": "20:00"}   # kunlik postlar vaqti
-OYNA_BOSHI, OYNA = 20, 30   # ishga tushgan slotdan 20..50 daqiqa ichidagi postlar
 
 
 def namoz_vaqtlari(kun):
@@ -83,26 +82,56 @@ def joyla(nom, vaqt):
     print("navbatda yo'q:", papka, nom)
 
 
-def slot_boshi(hozir):
-    """Ishga tushish rejalashtirilgan :07 yoki :37 slotini topadi (GitHub kechikishini hisobga olib)."""
-    t = hozir.replace(second=0, microsecond=0)
-    daq = (t.minute - 7) % 30
-    return t - timedelta(minutes=daq)
+HOLAT = os.path.join(HERE, "holat.json")
+ISH_VAQTI = timedelta(hours=5, minutes=40)   # bitta ishga tushish shuncha ishlaydi, keyin o'zini qayta ishga tushiradi
+KECHIKISH = timedelta(minutes=20)            # bundan ko'p kechikkan post yuborilmaydi
+
+
+def holat_oqi():
+    try:
+        return datetime.fromisoformat(json.load(open(HOLAT))["oxirgi"])
+    except Exception:
+        return None
+
+
+def holat_yoz(vaqt):
+    json.dump({"oxirgi": vaqt.isoformat()}, open(HOLAT, "w"))
+    if os.environ.get("GITHUB_ACTIONS"):
+        os.system(f'git add holat.json && git commit -qm "post: {vaqt:%Y-%m-%d %H:%M}" && '
+                  'for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done')
+
+
+def keyingi(oxirgi):
+    hozir = datetime.now(TZ)
+    chegara = max(oxirgi or hozir, hozir - KECHIKISH)
+    royxat = []
+    for kun in (hozir.date(), hozir.date() + timedelta(days=1)):
+        royxat += [(v, n) for n, v in kun_postlari(kun).items() if v > chegara]
+    return min(royxat) if royxat else None
 
 
 def avtomatik():
-    hozir = datetime.now(TZ)
-    slot = slot_boshi(hozir)
-    bosh, oxir = slot + timedelta(minutes=OYNA_BOSHI), slot + timedelta(minutes=OYNA_BOSHI + OYNA)
-    navbat = []
-    for kun in {bosh.date(), oxir.date()}:
-        navbat += [(v, n) for n, v in kun_postlari(kun).items() if bosh <= v < oxir]
-    print("slot", slot.strftime("%H:%M"), "oyna", bosh.strftime("%H:%M"), "-", oxir.strftime("%H:%M"), "postlar", [(n, v.strftime("%H:%M")) for v, n in navbat])
-    for vaqt, nom in sorted(navbat):
-        kut = (vaqt - datetime.now(TZ)).total_seconds()
+    tugash = datetime.now(TZ) + ISH_VAQTI
+    oxirgi = holat_oqi()
+    while True:
+        nav = keyingi(oxirgi)
+        print("keyingi:", nav and (nav[1], nav[0].strftime("%d %H:%M")), flush=True)
+        if not nav or nav[0] > tugash:
+            break
+        kut = (nav[0] - datetime.now(TZ)).total_seconds()
         if kut > 0:
             time.sleep(kut)
-        joyla(nom, vaqt)
+        try:
+            joyla(nav[1], nav[0])
+        except Exception as e:
+            print("xato:", e, flush=True)
+        oxirgi = nav[0]
+        holat_yoz(oxirgi)
+    qoldi = (tugash - datetime.now(TZ)).total_seconds()
+    if qoldi > 0:
+        time.sleep(qoldi)
+    if os.environ.get("GITHUB_ACTIONS"):
+        os.system("gh workflow run postlar.yml")   # navbatdagi ishga tushish
 
 
 if __name__ == "__main__":
